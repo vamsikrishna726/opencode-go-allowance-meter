@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.3 — 2026-12-07
+
+- Styled the desktop status strip to match the preview (pill, colored meters, light/dark support).
+
 ## v1.0.2 — 2026-12-07
 
 - Installers preserve existing package plugin entries and handle UTF-8 BOM configs.
