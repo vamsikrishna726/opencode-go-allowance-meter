@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.4 — 2026-12-08
+
+- Renamed the `build` script to `build:dist` so `opencode plugin add` works for Git installs on every platform.
+
 ## v1.0.3 — 2026-12-07
 
 - Styled the desktop status strip to match the preview (pill, colored meters, light/dark support).

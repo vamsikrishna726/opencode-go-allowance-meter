@@ -33,6 +33,14 @@ shape.
 
 ## Install
 
+### OpenCode plugin CLI
+
+Requires OpenCode 2.4.5 or later.
+
+```sh
+opencode plugin add github:vamsikrishna726/opencode-go-allowance-meter
+```
+
 ### One-line install
 
 macOS / Linux:
@@ -54,16 +62,6 @@ config. Re-run the same command to update.
 
 Both installers are committed in this repository as `install.sh` and
 `install.ps1`, so you can read them before running anything.
-
-### OpenCode plugin CLI
-
-```sh
-opencode plugin add github:vamsikrishna726/opencode-go-allowance-meter
-```
-
-This uses OpenCode's native package installer. On some Windows desktop builds of
-OpenCode 2.4.5 it fails while preparing a Git package; use the one-line installer
-above in that case.
 
 ### Manual install
 
@@ -189,7 +187,7 @@ session events. It does not send your data anywhere itself.
 
 ```sh
 npm install
-npm run build
+npm run build:dist
 ```
 
 The desktop bundle is written to `dist/gui-experimental.cjs`. The TUI loads
