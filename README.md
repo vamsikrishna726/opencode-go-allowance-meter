@@ -33,6 +33,40 @@ shape.
 
 ## Install
 
+### One-line install
+
+macOS / Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vamsikrishna726/opencode-go-allowance-meter/main/install.sh | sh
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/vamsikrishna726/opencode-go-allowance-meter/main/install.ps1 | iex
+```
+
+The installer clones the plugin into
+`~/.config/opencode/plugins/go-allowance-meter` and adds it to `opencode.json`.
+It needs `git`; on macOS/Linux it also needs Node.js or Python 3 to update the
+config. Re-run the same command to update.
+
+Both installers are committed in this repository as `install.sh` and
+`install.ps1`, so you can read them before running anything.
+
+### OpenCode plugin CLI
+
+```sh
+opencode plugin add github:vamsikrishna726/opencode-go-allowance-meter
+```
+
+This uses OpenCode's native package installer. On some Windows desktop builds of
+OpenCode 2.4.5 it fails while preparing a Git package; use the one-line installer
+above in that case.
+
+### Manual install
+
 1. Clone this repository into your OpenCode plugins directory:
 
    ```sh
