@@ -9,6 +9,8 @@ An OpenCode plugin that shows your OpenCode usage allowance after every run, for
 
 ![Preview of the desktop status strip, command dialog, and TUI footer](assets/preview.png)
 
+*Illustrative preview of the desktop status strip, command dialog, and TUI footer.*
+
 ## Features
 
 - **Go / Go Plus / Go Teams:** 5-hour, weekly, and monthly remaining percentages.
