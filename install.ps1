@@ -70,7 +70,15 @@ $Plugins = @()
 if ($Config.PSObject.Properties.Name -contains "plugins") {
   $Plugins = @($Config.plugins)
 }
-if ($Plugins -notcontains $Entry) {
+$Already = $false
+foreach ($Plugin in $Plugins) {
+  if ($Plugin -is [string]) {
+    if ($Plugin -eq $Entry -or $Plugin -match "opencode-go-allowance-meter") { $Already = $true }
+  } elseif ($Plugin -and $Plugin.package -match "opencode-go-allowance-meter") {
+    $Already = $true
+  }
+}
+if (-not $Already) {
   $Plugins += $Entry
 }
 $Config | Add-Member -NotePropertyName "plugins" -NotePropertyValue $Plugins -Force

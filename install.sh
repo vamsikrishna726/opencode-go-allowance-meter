@@ -42,7 +42,7 @@ const entry = process.argv[3]
 let config = {}
 if (fs.existsSync(file)) {
   try {
-    config = JSON.parse(fs.readFileSync(file, "utf8"))
+    config = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
   } catch (error) {
     console.error(`Could not parse ${file}: ${error.message}`)
     console.error(`Add "${entry}" to its plugins array manually.`)
@@ -50,7 +50,12 @@ if (fs.existsSync(file)) {
   }
 }
 if (!Array.isArray(config.plugins)) config.plugins = []
-if (!config.plugins.includes(entry)) config.plugins.push(entry)
+const already = config.plugins.some((plugin) =>
+  typeof plugin === "string"
+    ? plugin === entry || plugin.includes("opencode-go-allowance-meter")
+    : plugin && typeof plugin === "object" && String(plugin.package ?? "").includes("opencode-go-allowance-meter"),
+)
+if (!already) config.plugins.push(entry)
 if (!config.$schema) config.$schema = "https://opencode.ai/config.json"
 fs.writeFileSync(file, JSON.stringify(config, null, 2) + "\n")
 NODE
@@ -64,7 +69,7 @@ file, entry = sys.argv[1], sys.argv[2]
 config = {}
 if os.path.exists(file):
     try:
-        with open(file) as handle:
+        with open(file, encoding="utf-8-sig") as handle:
             config = json.load(handle)
     except Exception as error:
         print(f"Could not parse {file}: {error}", file=sys.stderr)
@@ -72,7 +77,15 @@ if os.path.exists(file):
         sys.exit(2)
 
 config.setdefault("plugins", [])
-if entry not in config["plugins"]:
+
+def installed(plugin):
+    if isinstance(plugin, str):
+        return plugin == entry or "opencode-go-allowance-meter" in plugin
+    if isinstance(plugin, dict):
+        return "opencode-go-allowance-meter" in str(plugin.get("package", ""))
+    return False
+
+if not any(installed(plugin) for plugin in config["plugins"]):
     config["plugins"].append(entry)
 config.setdefault("$schema", "https://opencode.ai/config.json")
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.2 — 2026-12-07
+
+- Installers preserve existing package plugin entries and handle UTF-8 BOM configs.
+
 ## v1.0.1 — 2026-12-07
 
 - Added `install.sh` and `install.ps1` one-line installers.
