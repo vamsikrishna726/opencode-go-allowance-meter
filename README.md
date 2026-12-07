@@ -38,8 +38,12 @@ shape.
 Requires OpenCode 2.4.5 or later.
 
 ```sh
-opencode plugin add github:vamsikrishna726/opencode-go-allowance-meter
+opencode plugin add git+https://github.com/vamsikrishna726/opencode-go-allowance-meter.git
 ```
+
+Append `#v1.0.4` to pin a release. The
+`github:vamsikrishna726/opencode-go-allowance-meter` shortcut also works when
+your GitHub SSH key is configured.
 
 ### One-line install
 
@@ -103,6 +107,8 @@ folder, then run `/reload`.
 ### Desktop
 
 The status strip appears at the bottom of the window:
+
+![Go allowance status strip at the bottom of OpenCode Desktop](assets/status-bar.png)
 
 ```text
 Go  ·  5h 97% left · week 99% left · month 94% left
