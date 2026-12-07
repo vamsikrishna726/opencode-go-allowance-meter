@@ -1,6 +1,6 @@
 {
   "name": "opencode-go-allowance-meter",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "OpenCode plugin that shows Go, Go Plus, free-tier, and Console budget usage limits.",
   "license": "MIT",
   "private": true,

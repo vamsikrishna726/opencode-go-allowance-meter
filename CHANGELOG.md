@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.1 — 2026-12-07
+
+- Added `install.sh` and `install.ps1` one-line installers.
+- Added preview image and full GitHub documentation.
+- Added package metadata for the public repository.
+
 ## v1.0.0 — 2026-12-07
 
 Initial release.
