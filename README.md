@@ -38,7 +38,14 @@ shape.
      ~/.config/opencode/plugins/go-allowance-meter
    ```
 
-2. Add the plugin to `~/.config/opencode/opencode.json`:
+   On Windows (PowerShell):
+
+   ```powershell
+   git clone https://github.com/vamsikrishna726/opencode-go-allowance-meter "$env:USERPROFILE\.config\opencode\plugins\go-allowance-meter"
+   ```
+
+2. Add the plugin to `~/.config/opencode/opencode.json` (on Windows,
+   `%USERPROFILE%\.config\opencode\opencode.json`):
 
    ```jsonc
    {
@@ -51,6 +58,11 @@ shape.
 
 The desktop bundle is prebuilt in `dist/gui-experimental.cjs`, so no build step is
 needed to use the plugin.
+
+## Uninstall
+
+Remove `"./plugins/go-allowance-meter"` from the `plugins` array and delete the
+folder, then run `/reload`.
 
 ## Usage
 
@@ -85,8 +97,9 @@ The same status appears in the prompt and home footers. Run `/go`,
 ### Go, Go Plus, and Go Teams
 
 All three plans use the same `rolling` (5-hour), `weekly`, and `monthly` meters,
-so the plugin works for every one of them. The status shows the percentage left
-rather than the percentage used.
+so the plugin works for every one of them. The allowance is shared across models,
+so switching models does not reset the meters. The status shows the percentage
+left rather than the percentage used.
 
 The usage API does not expose which Go plan the workspace is on, so the label is
 **Go** unless a newer server reports a plan name in the usage response. The
@@ -158,9 +171,14 @@ server watches `dist/gui-experimental.cjs`.
 
 ## Contributing
 
-Issues and pull requests are welcome. Keep changes focused, rebuild
-`dist/gui-experimental.cjs` before committing, and describe which plan you tested
-(Free, Go, Go Plus, or Go Teams).
+Issues and pull requests are welcome. Open an issue at
+[github.com/vamsikrishna726/opencode-go-allowance-meter/issues](https://github.com/vamsikrishna726/opencode-go-allowance-meter/issues).
+Keep changes focused, rebuild `dist/gui-experimental.cjs` before committing, and
+describe which plan you tested (Free, Go, Go Plus, or Go Teams).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
