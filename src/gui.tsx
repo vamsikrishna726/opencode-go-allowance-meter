@@ -101,28 +101,6 @@ function formatMeter(label: string, meter: Meter) {
   } — resets ${formatReset(meter.resetsAt)}`
 }
 
-function statusText(limits: Limits | null | undefined, freeResetAt: number | null, now: number) {
-  if (limits === undefined) return "Usage  ·  —"
-  if (limits === null) return "Usage  ·  not signed in"
-
-  if (limits.go) {
-    const go = limits.go
-    const limited = go.rolling.limited || go.weekly.limited || go.monthly.limited
-    return `${planLabel(limits)}  ·  5h ${percentLeft(go.rolling)}% left · week ${percentLeft(
-      go.weekly,
-    )}% left · month ${percentLeft(go.monthly)}% left${limited ? " · LIMITED" : ""}`
-  }
-
-  if (freeResetAt !== null && freeResetAt > now) {
-    return `Free  ·  limit reached · resets in ${formatDuration(freeResetAt - now)}`
-  }
-
-  const budget = limits.budgets?.[0]
-  if (budget) return `Free  ·  ${money(budget.limit - budget.spent)} budget left`
-
-  return "Free  ·  free models available"
-}
-
 function formatDetails(limits: Limits | null | undefined, freeResetAt: number | null, now: number) {
   if (limits === undefined) {
     return "Usage limits are not available yet. They appear after the first synced session."
@@ -232,7 +210,114 @@ function GoStatus() {
     },
   )
 
-  return <span>{statusText(limits(), freeResetAt(), now())}</span>
+  const dark = () => (ctx.appearance?.mode?.() ?? "dark") === "dark"
+  const c = () => ({
+    muted: dark() ? "#8b949e" : "#57606a",
+    text: dark() ? "#e6edf3" : "#1f2328",
+    faint: dark() ? "#6e7681" : "#6e7781",
+    line: dark() ? "#30363d" : "#d0d7de",
+    pill: dark() ? "#1f6feb" : "#0969da",
+    warn: "#d29922",
+    bad: "#f85149",
+  })
+  const row = () => ({
+    display: "flex",
+    "align-items": "center",
+    gap: "10px",
+    "font-size": "12px",
+    "line-height": "1.4",
+    "white-space": "nowrap",
+    overflow: "hidden",
+    color: c().muted,
+    padding: "0 4px",
+  })
+  const brand = () => ({
+    "font-size": "10px",
+    "letter-spacing": "0.08em",
+    "text-transform": "uppercase",
+    color: c().faint,
+  })
+  const pill = () => ({
+    background: c().pill,
+    color: "#fff",
+    "border-radius": "999px",
+    padding: "2px 8px",
+    "font-size": "10px",
+    "font-weight": "700",
+  })
+  const value = () => ({ color: c().text, "font-weight": "700" })
+  const sep = () => ({ color: c().line })
+
+  const content = () => {
+    const current = limits()
+    if (current === undefined) {
+      return (
+        <>
+          <span style={brand()}>Usage</span>
+          <span style={{ color: c().faint }}>—</span>
+        </>
+      )
+    }
+    if (current === null) {
+      return (
+        <>
+          <span style={brand()}>Usage</span>
+          <span style={{ color: c().faint }}>not signed in</span>
+        </>
+      )
+    }
+    if (current.go) {
+      const go = current.go
+      const limited = go.rolling.limited || go.weekly.limited || go.monthly.limited
+      return (
+        <>
+          <span style={brand()}>Go allowance</span>
+          <span style={pill()}>{planLabel(current)}</span>
+          <span>
+            5h <b style={value()}>{percentLeft(go.rolling)}%</b> left
+          </span>
+          <span style={sep()}>·</span>
+          <span>
+            week <b style={value()}>{percentLeft(go.weekly)}%</b> left
+          </span>
+          <span style={sep()}>·</span>
+          <span>
+            month <b style={value()}>{percentLeft(go.monthly)}%</b> left
+          </span>
+          {limited && <span style={{ color: c().bad, "font-weight": "700" }}>LIMITED</span>}
+        </>
+      )
+    }
+    const reset = freeResetAt()
+    if (reset) {
+      return (
+        <>
+          <span style={brand()}>Free</span>
+          <span style={{ color: c().warn }}>limit reached</span>
+          <span>
+            resets in <b style={value()}>{formatDuration(reset - now())}</b>
+          </span>
+        </>
+      )
+    }
+    const budget = current.budgets?.[0]
+    return (
+      <>
+        <span style={brand()}>Free</span>
+        <span>
+          {budget ? (
+            <>
+              <b style={value()}>{money(budget.limit - budget.spent)}</b> budget left
+            </>
+          ) : (
+            "free models available"
+          )}
+        </span>
+      </>
+    )
+  }
+
+  return <div style={row()}>{content()}</div>
 }
 
 export default Plugin.define({
