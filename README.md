@@ -7,9 +7,9 @@
 An OpenCode plugin that shows your OpenCode usage allowance after every run, for
 **free**, **Go**, **Go Plus**, and **Go Teams** workspaces.
 
-![Preview of the desktop status strip, command dialog, and TUI footer](assets/preview.png)
+![Preview of the clickable desktop status strip, usage dialog, and TUI dialog](assets/preview.png)
 
-*Illustrative preview of the desktop status strip, usage dialog, and TUI footer.*
+*Illustrative preview of the clickable desktop status strip, usage dialog, and TUI dialog.*
 
 ## Features
 
@@ -263,6 +263,7 @@ OpenCode reload it. The server watches `dist/gui-experimental.cjs`.
 - `dist/gui-experimental.cjs` — prebuilt desktop bundle.
 - `tests/core.test.ts` — unit tests for the shared logic.
 - `assets/preview.png` — preview image used in this README.
+- `assets/status-bar.png` — status strip preview used in the Usage section.
 
 ## Contributing
 
