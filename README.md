@@ -3,6 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![OpenCode 2.4.5+](https://img.shields.io/badge/OpenCode-2.4.5%2B-blue)](https://opencode.ai)
 [![GitHub release](https://img.shields.io/github/v/release/vamsikrishna726/opencode-go-allowance-meter)](https://github.com/vamsikrishna726/opencode-go-allowance-meter/releases)
+[![CI](https://github.com/vamsikrishna726/opencode-go-allowance-meter/actions/workflows/ci.yml/badge.svg)](https://github.com/vamsikrishna726/opencode-go-allowance-meter/actions/workflows/ci.yml)
 
 An OpenCode plugin that shows your OpenCode usage allowance after every run, for
 **free**, **Go**, **Go Plus**, and **Go Teams** workspaces.
@@ -53,7 +54,7 @@ Requires OpenCode 2.4.5 or later.
 opencode plugin add git+https://github.com/vamsikrishna726/opencode-go-allowance-meter.git
 ```
 
-Append `#v1.2.0` to pin a release. The
+Append `#v1.2.1` to pin a release. The
 `github:vamsikrishna726/opencode-go-allowance-meter` shortcut also works when
 your GitHub SSH key is configured.
 
@@ -135,6 +136,8 @@ The theme-aware status strip appears at the bottom of the window:
 - Hover a meter for its used percentage and exact reset time.
 - On Free workspaces the strip shows free-model availability, the reset
   countdown after the limit is reached, or the first Console budget remaining.
+
+![Demo: clicking the status strip opens the usage dialog](assets/demo.gif)
 
 Click the status strip (or run **Show usage limits** from the command palette,
 the project menu, the `Cmd/Ctrl+Shift+U` keybind, or `/go` in the composer) for
@@ -264,6 +267,7 @@ OpenCode reload it. The server watches `dist/gui-experimental.cjs`.
 - `tests/core.test.ts` — unit tests for the shared logic.
 - `assets/preview.png` — preview image used in this README.
 - `assets/status-bar.png` — status strip preview used in the Usage section.
+- `assets/demo.gif` — animated demo of the strip opening the usage dialog.
 
 ## Contributing
 

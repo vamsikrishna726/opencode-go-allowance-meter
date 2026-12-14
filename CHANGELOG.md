@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.1 — 2026-12-15
+
+- Refreshed the README preview, Reddit preview, and status-strip screenshots for
+  the v1.2.0 UI.
+- Added a demo GIF and GitHub Actions CI that runs the tests, rebuilds the
+  desktop bundle, and verifies the committed bundle is current.
+
 ## v1.2.0 — 2026-12-15
 
 - Made the desktop status strip clickable, with hover/focus states, and added
