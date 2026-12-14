@@ -1,5 +1,36 @@
 # Changelog
 
+## v1.2.0 — 2026-12-15
+
+- Made the desktop status strip clickable, with hover/focus states, and added
+  project-menu access, a `mod+shift+u` keybind, and `/go` slash support.
+- Added a persisted last-known usage snapshot so the strip and TUI show cached
+  data immediately, with `Last synced …` metadata and a Stale badge when
+  refreshes fail.
+- Added low-allowance alerts at 25% and 10% remaining plus notifications for
+  exhausted Go allowance, quotas, Console/model budgets, and the free daily
+  limit, deduplicated per reset window and throttled per event.
+- Added a **Copy summary** action to the desktop usage dialog.
+- Added unit coverage for snapshot encoding, threshold alerts, and alert copy.
+
+## v1.1.0 — 2026-12-15
+
+- Added a polished usage dialog in Desktop and TUI with workspace and plan
+  details, color-coded progress bars, reset countdowns, free-limit callouts, and
+  Console budgets.
+- Reworked the desktop status strip with theme-aware styling, severity colors, a
+  status dot, plan pill, tooltips, and next-reset metadata.
+- Styled the TUI footer with theme colors and replaced the plain-text TUI alert
+  with a structured native dialog.
+- Extracted shared view-model and formatting logic into `src/core.ts` and added
+  unit tests.
+- Fixed the Desktop command detail toast (now uses the dialog API, with a
+  correctly shaped toast fallback) and added a Refresh action.
+- Cleaned up refresh timers, stale TUI requests, and preserved the last known
+  usage on transient errors.
+- Restored the missing `LICENSE` and preview assets, renamed the build script to
+  `build:dist`, and expanded the README.
+
 ## v1.0.4 — 2026-12-08
 
 - Renamed the `build` script to `build:dist` so `opencode plugin add` works for Git installs on every platform.

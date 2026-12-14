@@ -9,23 +9,35 @@ An OpenCode plugin that shows your OpenCode usage allowance after every run, for
 
 ![Preview of the desktop status strip, command dialog, and TUI footer](assets/preview.png)
 
-*Illustrative preview of the desktop status strip, command dialog, and TUI footer.*
+*Illustrative preview of the desktop status strip, usage dialog, and TUI footer.*
 
 ## Features
 
 - **Go / Go Plus / Go Teams:** 5-hour, weekly, and monthly remaining percentages.
-- **Free:** free-tier status, with the reset countdown when OpenCode reports that
-  the daily free limit was reached.
-- **Console budgets:** remaining amount in the command dialog.
-- Works in **OpenCode Desktop** and the **terminal TUI**.
-- Refreshes after each run, with retries to catch Console usage lag.
-- No API keys and no configuration beyond adding the plugin.
+- **Usage dialog:** workspace and plan details, color-coded progress bars, reset
+  countdowns, and Console budgets in both OpenCode Desktop and the terminal TUI.
+- **One-click access:** click the desktop status strip, use the project menu
+  entry, the `Cmd/Ctrl+Shift+U` keybind, the **Show usage limits** command, or
+  `/go` in the composer/TUI.
+- **Free plan:** free-tier status, with the reset countdown when OpenCode reports
+  that the daily free limit was reached.
+- **Status at a glance:** a theme-aware desktop status strip with a status dot,
+  plan pill, severity colors, next-reset metadata, and a cached last-known
+  snapshot with a stale indicator when refreshes fail; a colored TUI footer.
+- **Low-allowance alerts:** warning at 25% and 10% remaining, plus notifications
+  when OpenCode reports exhausted Go allowance, quotas, budgets, or the free
+  daily limit. Alerts are deduplicated per reset window and throttled so they do
+  not spam.
+- **Copy summary:** copy a plain-text usage summary from the desktop dialog.
+- **Stays fresh:** refreshes after each run with cancellable retries to catch
+  Console usage lag, and a Refresh button in the desktop dialog.
+- **No API keys** and no configuration beyond adding the plugin.
 
 ## Requirements
 
 - OpenCode **2.4.5 or later** (Desktop or TUI).
-- **Node.js 20+** only if you rebuild the desktop bundle. The prebuilt bundle in
-  `dist/` works without Node.js.
+- **Node.js 22.6+** only if you rebuild the desktop bundle or run the test suite.
+  The prebuilt bundle in `dist/` works without Node.js.
 
 The plugin is built and tested against OpenCode 2.4.5. It uses OpenCode's
 experimental usage endpoint, so a future OpenCode release may change the data
@@ -41,9 +53,13 @@ Requires OpenCode 2.4.5 or later.
 opencode plugin add git+https://github.com/vamsikrishna726/opencode-go-allowance-meter.git
 ```
 
-Append `#v1.0.4` to pin a release. The
+Append `#v1.2.0` to pin a release. The
 `github:vamsikrishna726/opencode-go-allowance-meter` shortcut also works when
 your GitHub SSH key is configured.
+
+On some Windows desktop builds of OpenCode 2.4.5 the native package installer
+fails while preparing a Git package; use the one-line installer below in that
+case.
 
 ### One-line install
 
@@ -106,21 +122,38 @@ folder, then run `/reload`.
 
 ### Desktop
 
-The status strip appears at the bottom of the window:
+The theme-aware status strip appears at the bottom of the window:
 
 ![Go allowance status strip at the bottom of OpenCode Desktop](assets/status-bar.png)
 
 ```text
-Go  ·  5h 97% left · week 99% left · month 94% left
+● GO ALLOWANCE  [Go]  5h 97% left · week 99% left · month 94% left        Next reset in 2h 14m
 ```
 
-Open the command palette and run **Show usage limits** for the full breakdown,
-including reset times and Console budgets.
+- The status dot and percentages shift from the normal text color to amber when
+  25% or less remains and red when 10% or less remains or any meter is limited.
+- Hover a meter for its used percentage and exact reset time.
+- On Free workspaces the strip shows free-model availability, the reset
+  countdown after the limit is reached, or the first Console budget remaining.
+
+Click the status strip (or run **Show usage limits** from the command palette,
+the project menu, the `Cmd/Ctrl+Shift+U` keybind, or `/go` in the composer) for
+the usage dialog. It shows the workspace, plan, per-meter progress bars with
+reset times, any free-limit countdown, Console budgets, and the last sync time.
+Use **Copy summary** to copy the details as text, **Refresh** to re-sync with
+Console, and **Done** (or Escape) to close it.
+
+If a refresh fails, the last known snapshot stays visible with an amber **Stale**
+badge and a **Last synced …** timestamp instead of dropping back to `Usage —`.
+Alerts fire once when a meter or budget crosses 25% and 10% remaining, when a
+limit error arrives from OpenCode, and when the free daily limit is reached;
+they are deduplicated across reloads.
 
 ### Terminal TUI
 
-The same status appears in the prompt and home footers. Run `/go`,
-`/allowance`, or `/usage` for the detail dialog.
+The same status appears in the prompt and home footers with theme colors. Run
+`/go`, `/allowance`, or `/usage` for the usage dialog, which renders the same
+sections as a native TUI panel. Escape closes it.
 
 ## Status examples
 
@@ -130,7 +163,8 @@ The same status appears in the prompt and home footers. Run `/go`,
 | Any meter exhausted | `Go · … · LIMITED` |
 | Free plan | `Free · free models available` |
 | Free limit reached | `Free · limit reached · resets in 2h 14m` |
-| Waiting for the first sync | `Usage · —` |
+| Waiting for the first sync | `Usage —` |
+| Not signed in | `Usage · not signed in` |
 
 ## Plans
 
@@ -156,13 +190,17 @@ watches for that event, stores the reset time, and shows:
 - `Free · limit reached · resets in 2h 14m` after it is reached.
 
 If the workspace has Console budgets, the dialog lists how much of each budget is
-left.
+left, with a progress bar and reset time.
 
 ## Data source
 
 The plugin reads `GET /api/experimental/usage/limits`, which returns the Go
 meters as percentages of the shared allowance, the workspace, and any Console
 budgets. No model pricing is involved.
+
+Successful responses are cached in a small local plugin store together with the
+sync timestamp so the status can render immediately on the next launch. The
+alert dedupe state is stored beside it.
 
 The free reset time comes from `session.step.failed` events whose error type is
 `provider.free-limit`, using the event's `retryAfterMs`. That reset time is
@@ -175,7 +213,7 @@ session events. It does not send your data anywhere itself.
 
 ## Troubleshooting
 
-- **The status shows `Usage · —` for more than a few seconds.** Run a message or
+- **The status shows `Usage —` for more than a few seconds.** Run a message or
   run `/go` to trigger a sync. The first sync happens after the first completed
   step.
 - **A paid plan shows `Free · free models available`.** The location is not signed
@@ -188,33 +226,51 @@ session events. It does not send your data anywhere itself.
 - **The free countdown does not appear.** OpenCode only reports the free-limit
   reset time after the daily limit is hit. Before that, there is no numeric
   remaining value to show.
+- **Usage looks stale after a long run.** Open the dialog and press **Refresh**,
+  or run `/go` in the TUI to force a sync. If the status shows a **Stale** badge,
+  the last refresh failed and the displayed values are the last known snapshot;
+  the **Last synced** timestamp shows their age.
+- **Too many allowance notifications.** Alerts are already deduplicated per reset
+  window and throttled per limit event. They fire only once per threshold
+  (25% then 10%) for each meter or budget.
+- **Colors look wrong.** The plugin follows the active OpenCode theme and color
+  mode; switching theme or reopening the window reapplies them.
 
 ## Development
 
 ```sh
 npm install
 npm run build:dist
+npm test
 ```
 
 The desktop bundle is written to `dist/gui-experimental.cjs`. The TUI loads
-`src/tui.tsx` directly.
+`src/tui.tsx` directly. Shared view-model and formatting logic lives in
+`src/core.ts` and is covered by `tests/core.test.ts` using Node's built-in test
+runner and TypeScript type stripping (Node.js 22.6+).
 
-After changing `src/gui.tsx`, rebuild the bundle and let OpenCode reload it. The
-server watches `dist/gui-experimental.cjs`.
+After changing `src/gui.tsx` or `src/gui-styles.ts`, rebuild the bundle and let
+OpenCode reload it. The server watches `dist/gui-experimental.cjs`.
 
 ## Project structure
 
 - `src/index.ts` — server part, only gives the plugin its id.
-- `src/gui.tsx` — desktop status strip and command.
-- `src/tui.tsx` — terminal footer status and `/go` command.
+- `src/core.ts` — shared types, view-model builder, formatting, and free-reset
+  parsing.
+- `src/gui.tsx` — desktop status strip, usage dialog, and command.
+- `src/gui-styles.ts` — theme-aware CSS for the desktop UI.
+- `src/tui.tsx` — terminal footer status and `/go` command/dialog.
 - `dist/gui-experimental.cjs` — prebuilt desktop bundle.
+- `tests/core.test.ts` — unit tests for the shared logic.
+- `assets/preview.png` — preview image used in this README.
 
 ## Contributing
 
 Issues and pull requests are welcome. Open an issue at
 [github.com/vamsikrishna726/opencode-go-allowance-meter/issues](https://github.com/vamsikrishna726/opencode-go-allowance-meter/issues).
-Keep changes focused, rebuild `dist/gui-experimental.cjs` before committing, and
-describe which plan you tested (Free, Go, Go Plus, or Go Teams).
+Keep changes focused, run `npm test`, rebuild `dist/gui-experimental.cjs` with
+`npm run build:dist` before committing, and describe which plan you tested
+(Free, Go, Go Plus, or Go Teams).
 
 ## Changelog
 

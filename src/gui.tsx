@@ -1,21 +1,29 @@
-import { Command, Plugin, Slot, Store, createKeyed, usePlugin } from "@opencode/plugin/gui"
+import { Command, Plugin, Slot, Store, Style, createKeyed, usePlugin } from "@opencode/plugin/gui"
 import { Schema } from "effect"
-import { createSignal, onCleanup } from "solid-js"
-
-type Meter = { percent: number; limited: boolean; resetsAt: number }
-type GoMeters = { rolling: Meter; weekly: Meter; monthly: Meter }
-type Budget = { id: string; limit: number; spent: number; per: string; resetsAt: number }
-type Limits = {
-  workspace?: { id: string; name?: string; usageURL?: string }
-  go?: GoMeters
-  budgets?: Budget[]
-  /** Forward-compatible: newer servers may report the plan name. */
-  plan?: string
-  planName?: string
-}
-
-const FALLBACK_RESET_MS = 3_600_000
-const MAX_RESET_MS = 604_800_000
+import { createEffect, createSignal, onCleanup, onMount } from "solid-js"
+import {
+  buildUsageView,
+  collectThresholdAlerts,
+  decodeSnapshot,
+  encodeSnapshot,
+  formatDetails,
+  formatSyncedAgo,
+  freeLimitCopy,
+  freeResetFrom,
+  LIMIT_ERRORS,
+  LIMIT_EVENT_COOLDOWN_MS,
+  limitEventCopy,
+  money,
+  parseSeen,
+  statusSummary,
+  type AlertItem,
+  type BudgetView,
+  type Level,
+  type Limits,
+  type MeterView,
+  type UsageView,
+} from "./core.ts"
+import { GUI_STYLES } from "./gui-styles.ts"
 
 function pickSession(ctx: any) {
   const current = ctx.sessions.current()
@@ -41,283 +49,628 @@ function readLimits(ctx: any): Limits | null | undefined {
   return usage.limits(resolved.location) as Limits | null | undefined
 }
 
-function syncLimits(ctx: any) {
+function readStoredSnapshot(ctx: any) {
+  return decodeSnapshot(ctx.stores?.lastUsage?.value)
+}
+
+function resolveLimits(ctx: any) {
+  const live = readLimits(ctx)
+  if (live !== undefined) return { limits: live, fromSnapshot: false }
+  const cached = readStoredSnapshot(ctx)
+  return { limits: cached.limits, fromSnapshot: cached.limits !== undefined }
+}
+
+function persistSnapshot(ctx: any, limits: Limits | null | undefined, syncedAt: number) {
+  if (limits === undefined) return
+  const store = ctx.stores?.lastUsage
+  if (!store?.set) return
+  try {
+    store.set(encodeSnapshot(limits, syncedAt))
+  } catch {
+    // A persistence failure must never break usage syncing.
+  }
+}
+
+async function syncLimits(ctx: any): Promise<boolean | undefined> {
   const resolved = resolve(ctx)
   const usage = resolved?.data?.location?.usage
-  if (!usage?.sync || !resolved?.location) return Promise.resolve()
-  return Promise.resolve(usage.sync(resolved.location)).catch(() => {})
-}
-
-function percentLeft(meter: Meter) {
-  return Math.max(0, Math.min(100, Math.round(100 - meter.percent)))
-}
-
-function formatDuration(ms: number) {
-  if (ms <= 0) return "now"
-  const minutes = Math.ceil(ms / 60_000)
-  const days = Math.floor(minutes / 1_440)
-  const hours = Math.floor((minutes % 1_440) / 60)
-  const mins = minutes % 60
-  if (days > 0) return `${days}d ${hours}h`
-  if (hours > 0) return `${hours}h ${mins}m`
-  return `${mins}m`
-}
-
-function formatReset(at: number) {
-  const date = new Date(at)
-  if (Number.isNaN(date.getTime())) return "unknown"
-  const sameDay = date.toDateString() === new Date().toDateString()
-  return sameDay
-    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      })
-}
-
-function money(value: number) {
-  return `$${Math.max(0, value).toFixed(2)}`
-}
-
-function planLabel(limits: Limits | null | undefined) {
-  if (!limits) return "Usage"
-  const raw = limits.planName ?? limits.plan
-  if (typeof raw === "string" && raw.trim()) {
-    const key = raw.trim().toLowerCase()
-    if (key === "go") return "Go"
-    if (key === "go-plus" || key === "plus") return "Go Plus"
-    if (key === "go-teams" || key === "teams") return "Go Teams"
-    if (key === "free") return "Free"
-    return raw.trim()
+  if (!usage?.sync || !resolved?.location) return undefined
+  try {
+    await Promise.resolve(usage.sync(resolved.location))
+    const latest = usage.limits(resolved.location) as Limits | null | undefined
+    persistSnapshot(ctx, latest, Date.now())
+    return true
+  } catch {
+    return false
   }
-  return limits.go ? "Go" : "Free"
 }
 
-function formatMeter(label: string, meter: Meter) {
-  return `${label}: ${meter.percent}% used · ${percentLeft(meter)}% left${
-    meter.limited ? " (limited)" : ""
-  } — resets ${formatReset(meter.resetsAt)}`
+function readFreeReset(ctx: any, now: number) {
+  const at = ctx.stores?.freeLimit?.value?.resetAt
+  return typeof at === "number" && at > now ? at : null
 }
 
-function formatDetails(limits: Limits | null | undefined, freeResetAt: number | null, now: number) {
-  if (limits === undefined) {
-    return "Usage limits are not available yet. They appear after the first synced session."
+function readSyncedAt(ctx: any): number | null {
+  const raw = ctx.stores?.lastUsage?.value
+  if (!raw || typeof raw.payload !== "string" || !raw.payload) return null
+  const syncedAt = raw.syncedAt
+  return typeof syncedAt === "number" && Number.isFinite(syncedAt) ? syncedAt : null
+}
+
+function worstLevel(view: Extract<UsageView, { kind: "go" }>): Level {
+  if (view.limited) return "critical"
+  if (view.meters.some((meter) => meter.level === "critical")) return "critical"
+  if (view.meters.some((meter) => meter.level === "warning")) return "warning"
+  return "ok"
+}
+
+function meterTitle(meter: MeterView) {
+  return `${meter.label}: ${meter.percentUsed}% used, ${meter.percentLeft}% left. Resets ${meter.resetsLabel} (${meter.resetsIn}).`
+}
+
+function budgetTitle(budget: BudgetView) {
+  return `${budget.label}: ${money(budget.remaining)} left of ${money(budget.limit)}. Resets ${budget.resetsLabel}.`
+}
+
+function readSeen(ctx: any) {
+  return parseSeen(ctx.stores?.alerts?.value?.seen)
+}
+
+function writeSeen(ctx: any, seen: Record<string, string>) {
+  try {
+    ctx.stores?.alerts?.set({ seen: JSON.stringify(seen) })
+  } catch {
+    // Alert dedupe is best-effort.
   }
-  if (limits === null) return "This location is not signed in to an OpenCode Console workspace."
+}
 
-  const lines: string[] = []
-  if (limits.workspace?.name) lines.push(`Workspace: ${limits.workspace.name}`)
-  lines.push(`Plan: ${planLabel(limits)}`)
+function notifyAttention(ctx: any, title: string, message: string, tone: "default" | "error") {
+  try {
+    const pending = ctx.attention?.notify?.({ title, message, variant: tone })
+    if (pending && typeof pending.catch === "function") pending.catch(() => {})
+  } catch {
+    // Notifications are optional.
+  }
+}
 
-  if (limits.go) {
-    lines.push(
-      formatMeter("5-hour", limits.go.rolling),
-      formatMeter("Weekly", limits.go.weekly),
-      formatMeter("Monthly", limits.go.monthly),
-      "",
-      "Go, Go Plus and Go Teams use the same metered allowance.",
-    )
-    if (freeResetAt !== null && freeResetAt > now) {
-      lines.push(
-        `Free limit reached. Resets ${formatReset(freeResetAt)} (in ${formatDuration(
-          freeResetAt - now,
-        )}).`,
-      )
+function notifyThreshold(ctx: any, alert: AlertItem) {
+  ctx.toast?.show?.({
+    title: alert.title,
+    description: alert.message,
+    variant: alert.tone === "critical" ? "error" : "default",
+    duration: alert.tone === "critical" ? 10_000 : 8_000,
+  })
+  if (alert.tone === "critical") notifyAttention(ctx, alert.title, alert.message, "error")
+}
+
+function notifyLimitEvent(ctx: any, title: string, message: string) {
+  ctx.toast?.show?.({
+    title,
+    description: message,
+    variant: "error",
+    duration: 10_000,
+  })
+  notifyAttention(ctx, title, message, "error")
+}
+
+function checkThresholdAlerts(ctx: any, view: UsageView, now: number) {
+  const alerts = collectThresholdAlerts(view, now)
+  if (!alerts.length) return
+  const seen = readSeen(ctx)
+  let changed = false
+  for (const alert of alerts) {
+    if (seen[alert.key] === alert.value) continue
+    seen[alert.key] = alert.value
+    changed = true
+    notifyThreshold(ctx, alert)
+  }
+  if (changed) writeSeen(ctx, seen)
+}
+
+function handleFailedEvent(ctx: any, event: any) {
+  const now = Date.now()
+  const at = freeResetFrom(event)
+  if (at) {
+    ctx.stores.freeLimit.set({ resetAt: at })
+    const seen = readSeen(ctx)
+    const key = "event.free-limit"
+    if (seen[key] !== String(at)) {
+      seen[key] = String(at)
+      writeSeen(ctx, seen)
+      const copy = freeLimitCopy(at, now)
+      notifyLimitEvent(ctx, copy.title, copy.message)
     }
-  } else {
-    lines.push("Free plan: free models are available.")
-    if (freeResetAt !== null && freeResetAt > now) {
-      lines.push(
-        `Free limit reached. Resets ${formatReset(freeResetAt)} (in ${formatDuration(
-          freeResetAt - now,
-        )}).`,
-      )
-    } else {
-      lines.push("OpenCode reports the free limit reset time only after the limit is reached.")
-    }
   }
 
-  if (limits.budgets?.length) {
-    lines.push("", "Budgets:")
-    for (const budget of limits.budgets) {
-      const kind = budget.per === "model" ? "model budget" : "budget"
-      lines.push(
-        `- ${money(budget.limit - budget.spent)} left of ${money(budget.limit)} (${kind}, resets ${formatReset(
-          budget.resetsAt,
-        )})`,
-      )
-    }
+  const type = event?.data?.error?.type
+  if (!LIMIT_ERRORS.has(type)) return
+  const seen = readSeen(ctx)
+  const key = `event.${type}`
+  const last = Number(seen[key] ?? 0)
+  if (!Number.isFinite(last) || now - last > LIMIT_EVENT_COOLDOWN_MS) {
+    seen[key] = String(now)
+    writeSeen(ctx, seen)
+    const copy = limitEventCopy(type)
+    notifyLimitEvent(ctx, copy.title, copy.message)
   }
-
-  return lines.join("\n")
-}
-
-function freeResetFrom(event: any) {
-  const error = event?.data?.error
-  if (!error || error.type !== "provider.free-limit") return undefined
-  const retry = typeof error.retryAfterMs === "number" ? error.retryAfterMs : FALLBACK_RESET_MS
-  if (!Number.isFinite(retry) || retry < 0 || retry > MAX_RESET_MS) return undefined
-  const created = typeof event.created === "number" ? event.created : Date.now()
-  const at = created + retry
-  return Number.isFinite(at) ? at : undefined
 }
 
 function GoStatus() {
   const ctx = usePlugin() as any
   const [now, setNow] = createSignal(Date.now())
+  const [stale, setStale] = createSignal(false)
+  const timeouts = new Set<ReturnType<typeof setTimeout>>()
 
-  const timer = setInterval(() => setNow(Date.now()), 30_000)
-  onCleanup(() => clearInterval(timer))
-
-  const limits = () => readLimits(ctx)
-  const freeResetAt = () => {
-    const at = ctx.stores?.freeLimit?.value?.resetAt
-    return typeof at === "number" && at > now() ? at : null
+  const runSync = async () => {
+    const result = await syncLimits(ctx)
+    if (result !== undefined) setStale(!result)
+    return result
   }
 
-  void syncLimits(ctx)
+  const scheduleSync = () => {
+    void runSync()
+    for (const delay of [2500, 6000]) {
+      const timer = setTimeout(() => {
+        timeouts.delete(timer)
+        void runSync()
+      }, delay)
+      timeouts.add(timer)
+    }
+  }
+
+  const timer = setInterval(() => setNow(Date.now()), 30_000)
+  onMount(() => {
+    void runSync()
+  })
+  onCleanup(() => {
+    clearInterval(timer)
+    for (const timeout of timeouts) clearTimeout(timeout)
+    timeouts.clear()
+  })
 
   createKeyed(
     () => ctx.servers.get("sidecar")?.data,
     (data: any) => {
-      onCleanup(
-        data.on("session.execution.succeeded", () => {
-          void syncLimits(ctx)
-          setTimeout(() => void syncLimits(ctx), 2500)
-          setTimeout(() => void syncLimits(ctx), 6000)
-        }),
-      )
+      if (!data?.on) return
+      void runSync()
 
+      onCleanup(data.on("session.execution.succeeded", scheduleSync))
+      onCleanup(data.on("session.idle", scheduleSync))
       onCleanup(
         data.on("session.step.failed", (event: any) => {
-          const at = freeResetFrom(event)
-          if (at) ctx.stores.freeLimit.set({ resetAt: at })
+          handleFailedEvent(ctx, event)
           const type = event?.data?.error?.type
-          if (
-            type === "provider.go-limit" ||
-            type === "provider.quota" ||
-            type === "provider.budget-limit" ||
-            type === "provider.model-budget-limit"
-          ) {
-            void syncLimits(ctx)
-            setTimeout(() => void syncLimits(ctx), 2500)
-            setTimeout(() => void syncLimits(ctx), 6000)
-          }
+          if (LIMIT_ERRORS.has(type)) scheduleSync()
         }),
       )
     },
   )
 
-  const dark = () => (ctx.appearance?.mode?.() ?? "dark") === "dark"
-  const c = () => ({
-    muted: dark() ? "#8b949e" : "#57606a",
-    text: dark() ? "#e6edf3" : "#1f2328",
-    faint: dark() ? "#6e7681" : "#6e7781",
-    line: dark() ? "#30363d" : "#d0d7de",
-    pill: dark() ? "#1f6feb" : "#0969da",
-    warn: "#d29922",
-    bad: "#f85149",
+  const view = () => buildUsageView(resolveLimits(ctx).limits, readFreeReset(ctx, now()), now())
+
+  createEffect(() => {
+    const current = view()
+    const at = now()
+    if (current.kind === "loading" || current.kind === "signed-out") return
+    checkThresholdAlerts(ctx, current, at)
   })
-  const row = () => ({
-    display: "flex",
-    "align-items": "center",
-    gap: "10px",
-    "font-size": "12px",
-    "line-height": "1.4",
-    "white-space": "nowrap",
-    overflow: "hidden",
-    color: c().muted,
-    padding: "0 4px",
+
+  createEffect(() => {
+    const live = readLimits(ctx)
+    if (live === undefined) return
+    if (live === null) {
+      if (ctx.stores?.lastUsage?.value?.payload != null) {
+        persistSnapshot(ctx, null, Date.now())
+      }
+      return
+    }
+    try {
+      const payload = JSON.stringify(live)
+      if (ctx.stores?.lastUsage?.value?.payload === payload) return
+      persistSnapshot(ctx, live, Date.now())
+    } catch {
+      // Snapshot persistence is best-effort.
+    }
   })
-  const brand = () => ({
-    "font-size": "10px",
-    "letter-spacing": "0.08em",
-    "text-transform": "uppercase",
-    color: c().faint,
-  })
-  const pill = () => ({
-    background: c().pill,
-    color: "#fff",
-    "border-radius": "999px",
-    padding: "2px 8px",
-    "font-size": "10px",
-    "font-weight": "700",
-  })
-  const value = () => ({ color: c().text, "font-weight": "700" })
-  const sep = () => ({ color: c().line })
+
+  const staleInfo = () => {
+    const cached = resolveLimits(ctx).fromSnapshot
+    return {
+      stale: cached || stale(),
+      label: formatSyncedAgo(readSyncedAt(ctx), now()),
+    }
+  }
 
   const content = () => {
-    const current = limits()
-    if (current === undefined) {
+    const current = view()
+    const sync = staleInfo()
+
+    if (current.kind === "loading") {
       return (
         <>
-          <span style={brand()}>Usage</span>
-          <span style={{ color: c().faint }}>—</span>
+          <span class="gam-brand">
+            <span class="gam-dot" />
+            Usage
+          </span>
+          <span class="gam-sep">·</span>
+          <span class="gam-muted">—</span>
         </>
       )
     }
-    if (current === null) {
+
+    if (current.kind === "signed-out") {
       return (
         <>
-          <span style={brand()}>Usage</span>
-          <span style={{ color: c().faint }}>not signed in</span>
+          <span class="gam-brand">
+            <span class="gam-dot" />
+            Usage
+          </span>
+          <span class="gam-sep">·</span>
+          <span class="gam-muted">not signed in</span>
         </>
       )
     }
-    if (current.go) {
-      const go = current.go
-      const limited = go.rolling.limited || go.weekly.limited || go.monthly.limited
+
+    if (current.kind === "go") {
+      const soonest = current.meters.reduce<MeterView | null>((best, meter) => {
+        if (!Number.isFinite(meter.resetsAt)) return best
+        if (!best || meter.resetsAt < best.resetsAt) return meter
+        return best
+      }, null)
+
       return (
         <>
-          <span style={brand()}>Go allowance</span>
-          <span style={pill()}>{planLabel(current)}</span>
-          <span>
-            5h <b style={value()}>{percentLeft(go.rolling)}%</b> left
+          <span class="gam-brand">
+            <span class={`gam-dot gam-dot--${sync.stale ? "warning" : worstLevel(current)}`} />
+            Go allowance
           </span>
-          <span style={sep()}>·</span>
-          <span>
-            week <b style={value()}>{percentLeft(go.weekly)}%</b> left
-          </span>
-          <span style={sep()}>·</span>
-          <span>
-            month <b style={value()}>{percentLeft(go.monthly)}%</b> left
-          </span>
-          {limited && <span style={{ color: c().bad, "font-weight": "700" }}>LIMITED</span>}
-        </>
-      )
-    }
-    const reset = freeResetAt()
-    if (reset) {
-      return (
-        <>
-          <span style={brand()}>Free</span>
-          <span style={{ color: c().warn }}>limit reached</span>
-          <span>
-            resets in <b style={value()}>{formatDuration(reset - now())}</b>
-          </span>
-        </>
-      )
-    }
-    const budget = current.budgets?.[0]
-    return (
-      <>
-        <span style={brand()}>Free</span>
-        <span>
-          {budget ? (
+          <span class="gam-pill">{current.plan}</span>
+          {current.meters.map((meter, index) => (
             <>
-              <b style={value()}>{money(budget.limit - budget.spent)}</b> budget left
+              {index > 0 && <span class="gam-sep">·</span>}
+              <span class="gam-meter" title={meterTitle(meter)}>
+                <span class="gam-meter-label">{meter.short}</span>
+                <span class="gam-meter-value" data-level={meter.level}>
+                  {meter.percentLeft}%
+                </span>
+                <span class="gam-meter-suffix">left</span>
+              </span>
+            </>
+          ))}
+          {current.limited && <span class="gam-badge gam-badge--danger">LIMITED</span>}
+          {sync.stale ? (
+            <>
+              <span class="gam-badge gam-badge--warning">Stale</span>
+              <span class="gam-meta">Last synced {sync.label}</span>
             </>
           ) : (
-            "free models available"
+            soonest && (
+              <span class="gam-meta" title={meterTitle(soonest)}>
+                Next reset {soonest.resetsIn}
+              </span>
+            )
           )}
+        </>
+      )
+    }
+
+    return (
+      <>
+        <span class="gam-brand">
+          <span
+            class={`gam-dot gam-dot--${sync.stale ? "warning" : current.limited ? "warning" : "ok"}`}
+          />
+          Free
         </span>
+        {current.freeReset ? (
+          <>
+            <span class="gam-badge gam-badge--warning">Limit reached</span>
+            <span class="gam-meter">
+              <span class="gam-meter-label">resets</span>
+              <span class="gam-meter-value" data-level="warning">
+                {current.freeReset.in}
+              </span>
+            </span>
+          </>
+        ) : (
+          <>
+            <span class="gam-meter-suffix">free models available</span>
+            {current.budgets[0] && (
+              <>
+                <span class="gam-sep">·</span>
+                <span class="gam-meter" title={budgetTitle(current.budgets[0])}>
+                  <span class="gam-meter-value">{money(current.budgets[0].remaining)}</span>
+                  <span class="gam-meter-suffix">budget left</span>
+                </span>
+              </>
+            )}
+          </>
+        )}
+        {sync.stale ? (
+          <>
+            <span class="gam-badge gam-badge--warning">Stale</span>
+            <span class="gam-meta">Last synced {sync.label}</span>
+          </>
+        ) : (
+          current.freeReset && <span class="gam-meta">Resets {current.freeReset.label}</span>
+        )}
       </>
     )
   }
 
-  return <div style={row()}>{content()}</div>
+  const summary = () => statusSummary(view())
+
+  return (
+    <div class="gam-bar">
+      <button
+        type="button"
+        class="gam-trigger"
+        onClick={() => void openUsageDialog(ctx)}
+        aria-label={`${summary()} — open usage details`}
+        title={`${summary()} — click for details`}
+      >
+        <span class="gam-group">{content()}</span>
+      </button>
+    </div>
+  )
+}
+
+function UsageDialog(props: { dialog: { close(): void } }) {
+  const ctx = usePlugin() as any
+  const ui = ctx.ui
+  const [now, setNow] = createSignal(Date.now())
+  const [syncing, setSyncing] = createSignal(false)
+  const [stale, setStale] = createSignal(false)
+
+  const timer = setInterval(() => setNow(Date.now()), 30_000)
+  onCleanup(() => clearInterval(timer))
+
+  const refresh = () => {
+    if (syncing()) return
+    setSyncing(true)
+    void syncLimits(ctx)
+      .then((result) => {
+        if (result !== undefined) setStale(!result)
+      })
+      .finally(() => setSyncing(false))
+  }
+
+  onMount(() => refresh())
+
+  const view = () => buildUsageView(resolveLimits(ctx).limits, readFreeReset(ctx, now()), now())
+
+  const syncInfo = () => {
+    const cached = resolveLimits(ctx).fromSnapshot
+    return {
+      stale: cached || stale(),
+      label: formatSyncedAgo(readSyncedAt(ctx), now()),
+      hasSync: readSyncedAt(ctx) !== null,
+    }
+  }
+
+  const copySummary = () => {
+    const content = `OpenCode usage limits\n\n${formatDetails(
+      resolveLimits(ctx).limits,
+      readFreeReset(ctx, now()),
+      now(),
+    )}`
+    const syncedAt = readSyncedAt(ctx)
+    const payload =
+      syncedAt === null ? content : `${content}\n\nLast synced: ${formatSyncedAgo(syncedAt, now())}`
+    try {
+      const copied = ctx.system?.copy?.(payload)
+      if (copied && typeof copied.then === "function") {
+        void copied
+          .then(() => {
+            ctx.toast?.show?.({
+              title: "Usage summary copied",
+              variant: "success",
+              duration: 3_000,
+            })
+          })
+          .catch(() => {})
+      }
+    } catch {
+      // Clipboard access is optional.
+    }
+  }
+
+  const body = () => {
+    const current = view()
+
+    if (current.kind === "loading") {
+      return (
+        <div class="gam-empty">
+          <span class="gam-empty-title">Syncing usage limits…</span>
+          <span class="gam-empty-text">
+            Usage limits appear after the first synced session. Use Refresh to sync again.
+          </span>
+        </div>
+      )
+    }
+
+    if (current.kind === "signed-out") {
+      return (
+        <div class="gam-empty">
+          <span class="gam-empty-title">Not signed in</span>
+          <span class="gam-empty-text">
+            This location is not signed in to an OpenCode Console workspace. Run <code>/connect</code>{" "}
+            and sign in to view your allowance.
+          </span>
+        </div>
+      )
+    }
+
+    const statusBadge =
+      current.kind === "go" ? (
+        current.limited ? (
+          <span class="gam-badge gam-badge--danger">Limited</span>
+        ) : (
+          <span class="gam-badge gam-badge--ok">Active</span>
+        )
+      ) : current.limited ? (
+        <span class="gam-badge gam-badge--warning">Limit reached</span>
+      ) : (
+        <span class="gam-badge gam-badge--ok">Available</span>
+      )
+
+    return (
+      <>
+        <div class="gam-dialog-head">
+          {current.workspace && (
+            <div class="gam-detail-row">
+              <span class="gam-detail-label">Workspace</span>
+              <span class="gam-detail-value">{current.workspace}</span>
+            </div>
+          )}
+          <div class="gam-detail-row">
+            <span class="gam-detail-label">Plan</span>
+            <span class="gam-detail-value">
+              {current.plan}
+              {statusBadge}
+            </span>
+          </div>
+        </div>
+
+        {current.kind === "go" && (
+          <div class="gam-section">
+            <div class="gam-section-title">Allowance</div>
+            {current.meters.map((meter) => (
+              <div class="gam-meter-card">
+                <div class="gam-meter-head">
+                  <span class="gam-meter-name">{meter.label}</span>
+                  <span class="gam-meter-figure">
+                    <b data-level={meter.level}>{meter.percentLeft}%</b> left
+                  </span>
+                </div>
+                <div
+                  class="gam-track"
+                  role="progressbar"
+                  aria-label={`${meter.label} allowance remaining`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={meter.percentLeft}
+                  aria-valuetext={`${meter.percentLeft}% left, ${meter.percentUsed}% used`}
+                >
+                  <div
+                    class="gam-fill"
+                    data-level={meter.level}
+                    style={{ width: `${meter.percentLeft}%` }}
+                  />
+                </div>
+                <div class="gam-meter-meta">
+                  <span>{meter.percentUsed}% used</span>
+                  <span>
+                    Resets {meter.resetsLabel} ({meter.resetsIn})
+                  </span>
+                </div>
+              </div>
+            ))}
+            <p class="gam-note">
+              Go, Go Plus, and Go Teams share the same metered allowance across models.
+            </p>
+          </div>
+        )}
+
+        {current.freeReset && (
+          <div class="gam-callout gam-callout--warning">
+            <strong>Free limit reached</strong>
+            <span>
+              Resets {current.freeReset.in} · {current.freeReset.label}
+            </span>
+          </div>
+        )}
+
+        {current.kind === "free" && !current.freeReset && (
+          <div class="gam-section">
+            <div class="gam-section-title">Free plan</div>
+            <p class="gam-note">
+              Free models are available. OpenCode reports the daily free limit reset time after the
+              limit is reached.
+            </p>
+          </div>
+        )}
+
+        {current.budgets.length > 0 && (
+          <div class="gam-section">
+            <div class="gam-section-title">Console budgets</div>
+            {current.budgets.map((budget) => (
+              <div class="gam-meter-card">
+                <div class="gam-meter-head">
+                  <span class="gam-meter-name">{budget.label}</span>
+                  <span class="gam-meter-figure">
+                    <b data-level={budget.level}>{money(budget.remaining)}</b> left of{" "}
+                    {money(budget.limit)}
+                  </span>
+                </div>
+                <div
+                  class="gam-track"
+                  role="progressbar"
+                  aria-label={`${budget.label} remaining`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={budget.percentLeft}
+                  aria-valuetext={`${budget.percentLeft}% left`}
+                >
+                  <div
+                    class="gam-fill"
+                    data-level={budget.level}
+                    style={{ width: `${budget.percentLeft}%` }}
+                  />
+                </div>
+                <div class="gam-meter-meta">
+                  <span>{budget.percentLeft}% remaining</span>
+                  <span>Resets {budget.resetsLabel}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {(syncInfo().hasSync || syncInfo().stale) && (
+          <div class="gam-dialog-sync">
+            <span>Last synced {syncInfo().label}</span>
+            {syncInfo().stale && <span class="gam-badge gam-badge--warning">Stale</span>}
+          </div>
+        )}
+      </>
+    )
+  }
+
+  const footer = (
+    <div class="gam-dialog-actions">
+      <ui.Button variant="neutral" onClick={copySummary}>
+        Copy summary
+      </ui.Button>
+      <ui.Button variant="neutral" onClick={refresh} busy={syncing()}>
+        Refresh
+      </ui.Button>
+      <ui.Button variant="contrast" onClick={props.dialog.close}>
+        Done
+      </ui.Button>
+    </div>
+  )
+
+  return (
+    <ui.Dialog title="OpenCode usage limits" size="fit" footer={footer}>
+      <div class="gam-dialog">{body()}</div>
+    </ui.Dialog>
+  )
+}
+
+async function openUsageDialog(ctx: any) {
+  if (ctx.dialogs?.open) {
+    ctx.dialogs.open((dialog: { close(): void }) => <UsageDialog dialog={dialog} />)
+    return
+  }
+  await syncLimits(ctx)
+  const at = ctx.stores.freeLimit.value.resetAt
+  const freeResetAt = typeof at === "number" && at > Date.now() ? at : null
+  ctx.toast.show({
+    title: "OpenCode usage limits",
+    description: formatDetails(resolveLimits(ctx).limits, freeResetAt, Date.now()),
+    duration: 12_000,
+  })
 }
 
 export default Plugin.define({
@@ -325,26 +678,37 @@ export default Plugin.define({
     freeLimit: Store.global(Schema.Struct({ resetAt: Schema.NullOr(Schema.Finite) }), {
       resetAt: null,
     }),
+    lastUsage: Store.global(
+      Schema.Struct({
+        syncedAt: Schema.NullOr(Schema.Finite),
+        payload: Schema.NullOr(Schema.String),
+      }),
+      { syncedAt: null, payload: null },
+    ),
+    alerts: Store.global(Schema.Struct({ seen: Schema.String }), { seen: "{}" }),
   },
   setup(ctx) {
+    ctx.add(Style, GUI_STYLES)
     ctx.add(Slot, { at: "window.bottom", render: () => <GoStatus /> })
-
+    ctx.add(Slot, {
+      at: "session.location.menu",
+      render: () => (
+        <ctx.ui.MenuItem
+          label="Show usage limits"
+          icon="status"
+          onSelect={() => void openUsageDialog(ctx)}
+        />
+      ),
+    })
     ctx.add(Command, () => ({
       id: "show",
       title: "Show usage limits",
-      run: () => {
-        void (async () => {
-          await syncLimits(ctx)
-          const limits = readLimits(ctx)
-          const at = ctx.stores.freeLimit.value.resetAt
-          const freeResetAt = typeof at === "number" && at > Date.now() ? at : null
-          ctx.toast.show({
-            title: "OpenCode usage limits",
-            message: formatDetails(limits, freeResetAt, Date.now()),
-            duration: 10_000,
-          })
-        })()
-      },
+      description: "View Go allowance, free plan status, and Console budgets",
+      keywords: "go allowance usage limits quota budget remaining",
+      group: "Go",
+      bind: "mod+shift+u",
+      slash: { name: "go" },
+      run: () => openUsageDialog(ctx),
     }))
   },
 })
