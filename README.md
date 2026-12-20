@@ -1,7 +1,7 @@
 # OpenCode Go Allowance Meter
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![OpenCode 2.4.5+](https://img.shields.io/badge/OpenCode-2.4.5%2B-blue)](https://opencode.ai)
+[![OpenCode 2.6.0+](https://img.shields.io/badge/OpenCode-2.6.0%2B-blue)](https://opencode.ai)
 [![GitHub release](https://img.shields.io/github/v/release/vamsikrishna726/opencode-go-allowance-meter)](https://github.com/vamsikrishna726/opencode-go-allowance-meter/releases)
 [![CI](https://github.com/vamsikrishna726/opencode-go-allowance-meter/actions/workflows/ci.yml/badge.svg)](https://github.com/vamsikrishna726/opencode-go-allowance-meter/actions/workflows/ci.yml)
 
@@ -36,11 +36,15 @@ An OpenCode plugin that shows your OpenCode usage allowance after every run, for
 
 ## Requirements
 
-- OpenCode **2.4.5 or later** (Desktop or TUI).
-- **Node.js 22.6+** only if you rebuild the desktop bundle or run the test suite.
-  The prebuilt bundle in `dist/` works without Node.js.
+- OpenCode **2.6.0 or later** (Desktop or TUI). OpenCode 2.6 replaced the old
+  Electron GUI bundle with native Psychoscript GUI plugins; users on older
+  releases should stay on
+  [`v1.2.1`](https://github.com/vamsikrishna726/opencode-go-allowance-meter/releases/tag/v1.2.1).
+- **Node.js 22.6+** only for running the test suite. Nothing needs to be built:
+  OpenCode Desktop loads the Psychoscript GUI files directly, and the TUI and
+  server load the TypeScript sources directly.
 
-The plugin is built and tested against OpenCode 2.4.5. It uses OpenCode's
+The plugin is built and tested against OpenCode 2.6.1. It uses OpenCode's
 experimental usage endpoint, so a future OpenCode release may change the data
 shape.
 
@@ -48,19 +52,18 @@ shape.
 
 ### OpenCode plugin CLI
 
-Requires OpenCode 2.4.5 or later.
+Requires OpenCode 2.6.0 or later.
 
 ```sh
 opencode plugin add git+https://github.com/vamsikrishna726/opencode-go-allowance-meter.git
 ```
 
-Append `#v1.2.1` to pin a release. The
+Append `#v1.3.0` to pin a release. The
 `github:vamsikrishna726/opencode-go-allowance-meter` shortcut also works when
 your GitHub SSH key is configured.
 
-On some Windows desktop builds of OpenCode 2.4.5 the native package installer
-fails while preparing a Git package; use the one-line installer below in that
-case.
+On some Windows desktop builds the native package installer fails while
+preparing a Git package; use the one-line installer below in that case.
 
 ### One-line install
 
@@ -83,6 +86,19 @@ config. Re-run the same command to update.
 
 Both installers are committed in this repository as `install.sh` and
 `install.ps1`, so you can read them before running anything.
+
+### Updating
+
+Re-run the one-line installer (it runs `git pull --ff-only` in the existing
+plugin folder), or update the clone yourself:
+
+```sh
+git -C ~/.config/opencode/plugins/go-allowance-meter pull --ff-only
+```
+
+On Windows PowerShell, the plugin folder is
+`$env:USERPROFILE\.config\opencode\plugins\go-allowance-meter`. OpenCode reloads
+plugins automatically; run `/reload` if the update does not appear.
 
 ### Manual install
 
@@ -109,9 +125,12 @@ Both installers are committed in this repository as `install.sh` and
    }
    ```
 
-3. OpenCode reloads plugins automatically. If it does not, run `/reload`.
+3. OpenCode reloads plugins automatically. If it does not, run `/reload`. On
+   first load OpenCode Desktop asks you to approve the GUI plugin; enabling it
+   turns on the desktop status strip and usage dialog.
 
-The desktop bundle is prebuilt in `dist/gui-experimental.cjs`, so no build step is
+The Desktop GUI half is loaded directly from `plugin.toml`, `init.js`, and
+`core.js` (Psychoscript), and the TUI loads `src/tui.tsx`, so no build step is
 needed to use the plugin.
 
 ## Uninstall
@@ -223,7 +242,13 @@ session events. It does not send your data anywhere itself.
   in to an OpenCode Console workspace with an active Go subscription. Run
   `/connect` and sign in.
 - **The plugin is not listed.** Check that the `plugins` path in
-  `opencode.json` points at the cloned folder, then run `/reload`.
+  `opencode.json` points at the cloned folder, run `opencode plugin list`, then
+  run `/reload`.
+- **The Desktop strip and dialog do not appear.** OpenCode Desktop 2.6.0 or
+  later is required for the Psychoscript GUI half. Update OpenCode, then check
+  **Settings > Extensions > Plugins** and make sure the plugin is enabled.
+  Users on OpenCode 2.4.5–2.5.x should stay on
+  [`v1.2.1`](https://github.com/vamsikrishna726/opencode-go-allowance-meter/releases/tag/v1.2.1).
 - **`/go` is missing in the TUI.** Restart the TUI after installing the plugin;
   TUI commands are registered at startup.
 - **The free countdown does not appear.** OpenCode only reports the free-limit
@@ -243,28 +268,37 @@ session events. It does not send your data anywhere itself.
 
 ```sh
 npm install
-npm run build:dist
 npm test
+npm run check:gui
 ```
 
-The desktop bundle is written to `dist/gui-experimental.cjs`. The TUI loads
-`src/tui.tsx` directly. Shared view-model and formatting logic lives in
-`src/core.ts` and is covered by `tests/core.test.ts` using Node's built-in test
-runner and TypeScript type stripping (Node.js 22.6+).
+Nothing is compiled or bundled: OpenCode Desktop loads `plugin.toml`,
+`init.js`, and `core.js` as a Psychoscript GUI plugin, the TUI loads
+`src/tui.tsx`, and the server loads `src/index.ts`. `core.js` is the CommonJS
+port of `src/core.ts` for the GUI half; `tests/gui-core.test.mjs` verifies that
+the two stay in sync and that the manifest and exports resolve correctly. The
+view-model tests in `tests/core.test.ts` use Node's built-in test runner and
+TypeScript type stripping (Node.js 22.6+).
 
-After changing `src/gui.tsx` or `src/gui-styles.ts`, rebuild the bundle and let
-OpenCode reload it. The server watches `dist/gui-experimental.cjs`.
+Saving a plugin file reloads it in a Desktop launched with `--plugin-hot`; in a
+normal session run `/reload` after changing files. The old `build:dist` script
+remains as a no-output alias for `check:gui` so existing CI keeps working now
+that there is no bundle to build.
 
 ## Project structure
 
+- `plugin.toml` — Desktop GUI manifest (Psychoscript contract 1.5).
+- `init.js` — Desktop GUI half: status strip, usage dialog, command, keybind,
+  cached snapshot, and notifications.
+- `core.js` — CommonJS port of the shared logic for the Desktop GUI.
+- `index.ts`, `tui.tsx` — root entry shims for local plugin folders loaded
+  without relying on `package.json` exports.
 - `src/index.ts` — server part, only gives the plugin its id.
 - `src/core.ts` — shared types, view-model builder, formatting, and free-reset
   parsing.
-- `src/gui.tsx` — desktop status strip, usage dialog, and command.
-- `src/gui-styles.ts` — theme-aware CSS for the desktop UI.
 - `src/tui.tsx` — terminal footer status and `/go` command/dialog.
-- `dist/gui-experimental.cjs` — prebuilt desktop bundle.
 - `tests/core.test.ts` — unit tests for the shared logic.
+- `tests/gui-core.test.mjs` — parity and manifest tests for the Desktop GUI half.
 - `assets/preview.png` — preview image used in this README.
 - `assets/status-bar.png` — status strip preview used in the Usage section.
 - `assets/demo.gif` — animated demo of the strip opening the usage dialog.
@@ -273,9 +307,8 @@ OpenCode reload it. The server watches `dist/gui-experimental.cjs`.
 
 Issues and pull requests are welcome. Open an issue at
 [github.com/vamsikrishna726/opencode-go-allowance-meter/issues](https://github.com/vamsikrishna726/opencode-go-allowance-meter/issues).
-Keep changes focused, run `npm test`, rebuild `dist/gui-experimental.cjs` with
-`npm run build:dist` before committing, and describe which plan you tested
-(Free, Go, Go Plus, or Go Teams).
+Keep changes focused, run `npm test` and `npm run check:gui` before committing,
+and describe which plan you tested (Free, Go, Go Plus, or Go Teams).
 
 ## Changelog
 

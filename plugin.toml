@@ -1,0 +1,20 @@
+#:schema ./node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "go-allowance-meter"
+name = "Go Allowance Meter"
+version = "1.3.0"
+contract = "1.5"
+description = "Shows OpenCode Go, Go Plus, Go Teams, and free-plan usage allowance in the desktop status strip and usage dialog."
+license = "MIT"
+homepage = "https://github.com/vamsikrishna726/opencode-go-allowance-meter"
+
+[[stores]]
+name = "free-limit"
+scope = "global"
+
+[[stores]]
+name = "last-usage"
+scope = "global"
+
+[[stores]]
+name = "alerts"
+scope = "global"

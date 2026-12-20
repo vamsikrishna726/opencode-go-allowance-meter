@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.3.0 — 2026-12-20
+
+- Rewrote the Desktop GUI half as a native Psychoscript plugin (`plugin.toml`,
+  `init.js`, `core.js`) for OpenCode Desktop 2.6+, restoring the status strip,
+  usage dialog, alerts, cached snapshot, and Copy summary after the legacy
+  Electron bundle stopped loading.
+- `./gui-experimental` now points to `plugin.toml`; local plugin folders also
+  load through root `index.ts`, `tui.tsx`, `plugin.toml`, `init.js`, and
+  `core.js` entrypoints.
+- Added parity and manifest tests for the CommonJS GUI core and kept CI
+  checking the GUI sources without a bundle build.
+- Removed the legacy Electron bundle, Vite config, and prebuilt `dist/` output.
+  No build step is required.
+- Requires OpenCode 2.6.0+; OpenCode 2.4.5–2.5.x users should stay on v1.2.1.
+
 ## v1.2.1 — 2026-12-15
 
 - Refreshed the README preview, Reddit preview, and status-strip screenshots for
