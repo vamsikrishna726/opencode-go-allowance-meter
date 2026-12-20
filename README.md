@@ -44,9 +44,9 @@ An OpenCode plugin that shows your OpenCode usage allowance after every run, for
   OpenCode Desktop loads the Psychoscript GUI files directly, and the TUI and
   server load the TypeScript sources directly.
 
-The plugin is built and tested against OpenCode 2.6.1. It uses OpenCode's
-experimental usage endpoint, so a future OpenCode release may change the data
-shape.
+The plugin requires OpenCode 2.6.0+ and is tested against OpenCode 2.6.1 and
+2.6.5. It uses OpenCode's experimental usage endpoint, so a future OpenCode
+release may change the data shape.
 
 ## Install
 
@@ -89,16 +89,29 @@ Both installers are committed in this repository as `install.sh` and
 
 ### Updating
 
-Re-run the one-line installer (it runs `git pull --ff-only` in the existing
-plugin folder), or update the clone yourself:
+If the Desktop status strip or usage dialog stopped loading after updating to
+OpenCode 2.6, update the plugin to `v1.3.0` or later:
 
-```sh
-git -C ~/.config/opencode/plugins/go-allowance-meter pull --ff-only
-```
+- **Installed with the one-line installer:** re-run the same command. It runs
+  `git pull --ff-only` in the existing plugin folder.
+- **Installed with `opencode plugin add`:** run:
+
+  ```sh
+  opencode plugin update
+  ```
+
+  Pass the configured plugin target to update only this plugin.
+- **Cloned manually:** update the clone yourself:
+
+  ```sh
+  git -C ~/.config/opencode/plugins/go-allowance-meter pull --ff-only
+  ```
 
 On Windows PowerShell, the plugin folder is
 `$env:USERPROFILE\.config\opencode\plugins\go-allowance-meter`. OpenCode reloads
-plugins automatically; run `/reload` if the update does not appear.
+plugins automatically; run `/reload` if the update does not appear. In Desktop,
+check **Settings > Extensions > Plugins** and make sure **Go Allowance Meter**
+is enabled. Restart the TUI if `/go` is missing.
 
 ### Manual install
 
